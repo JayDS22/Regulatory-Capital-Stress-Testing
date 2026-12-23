@@ -1,4 +1,4 @@
-# 🏛️ Regulatory Capital Stress Testing Platform
+# Regulatory Capital Stress Testing Platform
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![Tests](https://img.shields.io/badge/tests-53%20passed-brightgreen.svg)]()
@@ -10,7 +10,7 @@
 
 ---
 
-## 📋 Table of Contents
+## Table of Contents
 
 - [Overview](#overview)
 - [Key Features](#key-features)
@@ -379,10 +379,10 @@ python -m pytest tests/test_stress_testing.py::TestCreditRiskModel -v
 
 | Ratio | Minimum | Baseline | Adverse | Sev. Adverse |
 |-------|---------|----------|---------|--------------|
-| CET1 | 4.5% | ✅ PASS | ✅ PASS | ✅ PASS |
-| Tier 1 | 6.0% | ✅ PASS | ✅ PASS | ✅ PASS |
-| Total Capital | 8.0% | ✅ PASS | ✅ PASS | ✅ PASS |
-| Leverage | 3.0% | ✅ PASS | ✅ PASS | ✅ PASS |
+| CET1 | 4.5% |  PASS |  PASS |  PASS |
+| Tier 1 | 6.0% |  PASS |  PASS |  PASS |
+| Total Capital | 8.0% |  PASS |  PASS |  PASS |
+| Leverage | 3.0% |  PASS |  PASS |  PASS |
 
 ---
 
