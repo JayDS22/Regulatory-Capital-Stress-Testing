@@ -63,47 +63,54 @@ The system processes a bank's credit portfolio, market risk positions, and opera
 ## Architecture
 
 ```mermaid
-flowchart TB
-    MAIN[main.py<br/>Pipeline Orchestrator]
-    subgraph LAYERS[Inputs]
-        DATA[Data Layer<br/>PortfolioData Generator<br/>DataValidator<br/>Loan Portfolio, Market Positions<br/>Macro History, Income Statement]
-        SCEN[Scenario Engine<br/>MacroScenario Generation<br/>Baseline / Adverse / Sev Adv<br/>Custom, Interpolated]
-        CFG[Config Layer<br/>YAML Config Loader<br/>Default Config Deep Merge<br/>Capital Params, Risk Weights, Model Params]
+flowchart TD
+    orch["main.py<br/>Pipeline Orchestrator"]
+
+    orch --> data["Data Layer<br/>PortfolioDataGenerator + DataValidator<br/>Loan portfolio · Market positions<br/>Macro history · Income statement"]
+    orch --> scen["Scenario Engine<br/>MacroScenario Generation<br/>Baseline · Adverse · Severely Adverse<br/>Custom · Interpolated"]
+    orch --> cfg["Config Layer<br/>YAML Config Loader · Default Config · Deep Merge<br/>Capital params · Risk weights · Model params"]
+
+    data --> risk
+    scen --> risk
+    cfg --> risk
+
+    subgraph risk ["Risk Models Layer"]
+        direction LR
+        credit["Credit Risk<br/>Basel IRB · ASRF Vasicek<br/>PD Stress · LGD Downturn<br/>Maturity Adj · MC Loss Dist · Asset Correl"]
+        market["Market Risk<br/>Parametric VaR · Historical VaR · MC VaR<br/>Stressed VaR · Expected Shortfall<br/>IRRBB EVE · FRTB Capital"]
+        ops["Operational Risk<br/>SMA Basel III<br/>Business Indicator · BI Component<br/>Internal Loss Mult · Stress Factors"]
     end
-    subgraph RISK[Risk Models Layer]
-        CR[Credit Risk<br/>Basel IRB, ASRF/Vasicek<br/>PD Stress, LGD Downturn<br/>Maturity Adj, MC Loss Dist<br/>Asset Correlation]
-        MR[Market Risk<br/>Parametric VaR, Historical VaR<br/>Monte Carlo VaR, Stressed VaR<br/>Expected Shortfall, IRRBB EVE<br/>FRTB Capital]
-        OR[Operational Risk<br/>SMA Basel III<br/>Business Indicator Component<br/>Internal Loss Multiplier<br/>Stress Factors]
-    end
-    CAE[Capital Adequacy Engine<br/>compute_initial_capital, run_stress_test<br/>9-quarter projection: Stress PD/LGD, Credit Losses<br/>Stressed RWA, Market+Op stress, PPNR<br/>Ratios: CET1 4.5%, Tier 1 6%, Total 8%, Leverage 3%]
-    RPT[Reporting Engine<br/>capital_trajectory, loss_decomposition<br/>pass_fail_summary, JSON + Excel exports<br/>Artifacts: stress_test_results.json, stress_test_report.xlsx]
-    MAIN --> DATA & SCEN & CFG
-    DATA --> RISK
-    SCEN --> RISK
-    CFG --> RISK
-    RISK --> CAE --> RPT
+
+    risk --> cap["Capital Adequacy Engine<br/>CapitalAdequacyCalculator<br/>compute_initial_capital · run_stress_test (9-quarter)<br/>Quarterly loop: stress PD and LGD, credit losses,<br/>IRB RWA, market and op risk stress, PPNR, capital update<br/>Min ratio across all quarters<br/>run_all_scenarios · generate_summary_report · compute_capital_shortfall<br/>Ratios: CET1 (min 4.5%) · Tier 1 (6%) · Total (8%) · Leverage (3%)"]
+
+    cap --> report["Reporting Engine<br/>ReportGenerator<br/>Capital trajectory · Loss decomposition · Pass-fail summary<br/>Exports: JSON · Excel (multi-sheet) · Console<br/>Artifacts: stress_test_results.json, stress_test_report.xlsx<br/>(Summary, Pass_Fail, Loss_Decomposition, scenario trajectories)"]
 ```
 
 ### Data Flow
 
 ```mermaid
 flowchart TD
-    SD[Synthetic Data<br/>or Real Data] --> LP[Loan Portfolio<br/>Market Positions]
-    MS[Macro Scenarios<br/>Fed-defined] --> SC[Baseline / Adverse / Sev Adv]
-    CFG[Config YAML] --> BP[Basel Params<br/>Ratios]
-    LP --> VAL[Validation]
-    SC --> VAL
-    BP --> VAL
-    VAL --> CRM[Credit Risk Model]
-    VAL --> MRM[Market Risk Model]
-    VAL --> ORM[Op Risk Model]
-    CRM --> CAC[Capital Adequacy Calculator]
-    MRM --> CAC
-    ORM --> CAC
-    CAC --> REP[Reporting Engine]
-    REP --> XL[Excel Report]
-    REP --> JS[JSON Export]
-    REP --> CON[Console Summary]
+    sd["Synthetic Data<br/>(or Real Data)"] --> loan["Loan Portfolio<br/>Market Positions"]
+    ms["Macro Scenarios<br/>(Fed-defined)"] --> base["Baseline<br/>Adverse<br/>Sev. Adv"]
+    cfg["Config YAML"] --> basel["Basel Params<br/>Ratios"]
+
+    loan --> val[Validation]
+    base --> val
+    basel --> val
+
+    val --> credit[Credit Risk Model]
+    val --> market[Market Risk Model]
+    val --> ops[Op Risk Model]
+
+    credit --> cap[Capital Adequacy Calculator]
+    market --> cap
+    ops --> cap
+
+    cap --> rep[Reporting Engine]
+
+    rep --> excel[Excel Report]
+    rep --> json[JSON Export]
+    rep --> cons[Console Summary]
 ```
 
 ---
