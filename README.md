@@ -62,155 +62,55 @@ The system processes a bank's credit portfolio, market risk positions, and opera
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    REGULATORY CAPITAL STRESS TESTING PLATFORM               │
-│                         Basel III/IV · CCAR/DFAST                           │
-└─────────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    orch["main.py<br/>Pipeline Orchestrator"]
 
-                              ┌──────────────┐
-                              │   main.py    │
-                              │  (Pipeline   │
-                              │ Orchestrator)│
-                              └──────┬───────┘
-                                     │
-              ┌──────────────────────┼──────────────────────┐
-              │                      │                      │
-              ▼                      ▼                      ▼
-  ┌───────────────────┐  ┌───────────────────┐  ┌───────────────────┐
-  │   DATA LAYER      │  │  SCENARIO ENGINE   │  │   CONFIG LAYER    │
-  │                   │  │                   │  │                   │
-  │ PortfolioData     │  │ MacroScenario     │  │ YAML Config       │
-  │   Generator       │  │ Generation        │  │ Loader            │
-  │                   │  │                   │  │                   │
-  │ DataValidator     │  │ • Baseline        │  │ Default Config    │
-  │                   │  │ • Adverse         │  │ Deep Merge        │
-  │ • Loan Portfolio  │  │ • Severely Adv.   │  │                   │
-  │ • Market Positions│  │ • Custom          │  │ • Capital Params  │
-  │ • Macro History   │  │ • Interpolated    │  │ • Risk Weights    │
-  │ • Income Stmt     │  │                   │  │ • Model Params    │
-  └────────┬──────────┘  └────────┬──────────┘  └───────────────────┘
-           │                      │
-           └──────────┬───────────┘
-                      │
-                      ▼
-  ┌─────────────────────────────────────────────────────────────────┐
-  │                      RISK MODELS LAYER                          │
-  │                                                                 │
-  │  ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐  │
-  │  │  CREDIT RISK    │ │  MARKET RISK    │ │ OPERATIONAL RISK│  │
-  │  │                 │ │                 │ │                 │  │
-  │  │ Basel IRB       │ │ Parametric VaR  │ │ SMA (Basel III) │  │
-  │  │ ASRF/Vasicek    │ │ Historical VaR  │ │ Business Ind.   │  │
-  │  │ PD Stress Model │ │ Monte Carlo VaR │ │ BI Component    │  │
-  │  │ LGD Downturn    │ │ Stressed VaR    │ │ Int. Loss Mult. │  │
-  │  │ Maturity Adj.   │ │ Expected Short. │ │ Stress Factors  │  │
-  │  │ MC Loss Dist.   │ │ IRRBB (EVE)     │ │                 │  │
-  │  │ Asset Correl.   │ │ FRTB Capital    │ │                 │  │
-  │  └────────┬────────┘ └────────┬────────┘ └────────┬────────┘  │
-  │           │                   │                    │           │
-  └───────────┼───────────────────┼────────────────────┼───────────┘
-              │                   │                    │
-              └───────────────────┼────────────────────┘
-                                  │
-                                  ▼
-  ┌─────────────────────────────────────────────────────────────────┐
-  │                   CAPITAL ADEQUACY ENGINE                       │
-  │                                                                 │
-  │  CapitalAdequacyCalculator                                      │
-  │  ├── compute_initial_capital()     → Pre-stress capital ratios  │
-  │  ├── run_stress_test()             → 9-quarter projection       │
-  │  │   ├── Quarter-by-quarter loop:                               │
-  │  │   │   ├── Stress PD (macro sensitivity)                      │
-  │  │   │   ├── Stress LGD (collateral shocks)                     │
-  │  │   │   ├── Compute credit losses                              │
-  │  │   │   ├── Stressed credit RWA (IRB)                          │
-  │  │   │   ├── Market risk under stress                           │
-  │  │   │   ├── Operational risk stress                            │
-  │  │   │   ├── PPNR estimation                                    │
-  │  │   │   └── Update capital position                            │
-  │  │   └── Min ratio across all quarters                          │
-  │  ├── run_all_scenarios()           → Multi-scenario execution   │
-  │  ├── generate_summary_report()     → Cross-scenario comparison  │
-  │  └── compute_capital_shortfall()   → Regulatory gap analysis    │
-  │                                                                 │
-  │  Capital Ratios Computed:                                       │
-  │  • CET1 Ratio    = CET1 Capital / Total RWA     (min: 4.5%)    │
-  │  • Tier 1 Ratio  = Tier 1 Capital / Total RWA   (min: 6.0%)    │
-  │  • Total Capital  = Total Capital / Total RWA    (min: 8.0%)    │
-  │  • Leverage Ratio = Tier 1 Capital / Exposure    (min: 3.0%)    │
-  └────────────────────────────┬────────────────────────────────────┘
-                               │
-                               ▼
-  ┌─────────────────────────────────────────────────────────────────┐
-  │                     REPORTING ENGINE                            │
-  │                                                                 │
-  │  ReportGenerator                                                │
-  │  ├── generate_capital_trajectory()  → Q-by-Q ratio paths        │
-  │  ├── generate_loss_decomposition()  → Risk-type breakdown       │
-  │  ├── generate_pass_fail_summary()   → Regulatory assessment     │
-  │  ├── export_to_json()               → Machine-readable output   │
-  │  ├── export_to_excel()              → Multi-sheet workbook      │
-  │  └── print_summary()               → Console dashboard         │
-  │                                                                 │
-  │  Output Artifacts:                                              │
-  │  ├── stress_test_results.json                                   │
-  │  └── stress_test_report.xlsx                                    │
-  │      ├── Summary                                                │
-  │      ├── Pass_Fail                                              │
-  │      ├── Loss_Decomposition                                     │
-  │      ├── Baseline (trajectory)                                  │
-  │      ├── Adverse (trajectory)                                   │
-  │      └── Severely Adverse (trajectory)                          │
-  └─────────────────────────────────────────────────────────────────┘
+    orch --> data["Data Layer<br/>PortfolioDataGenerator + DataValidator<br/>Loan portfolio · Market positions<br/>Macro history · Income statement"]
+    orch --> scen["Scenario Engine<br/>MacroScenario Generation<br/>Baseline · Adverse · Severely Adverse<br/>Custom · Interpolated"]
+    orch --> cfg["Config Layer<br/>YAML Config Loader · Default Config · Deep Merge<br/>Capital params · Risk weights · Model params"]
+
+    data --> risk
+    scen --> risk
+    cfg --> risk
+
+    subgraph risk ["Risk Models Layer"]
+        direction LR
+        credit["Credit Risk<br/>Basel IRB · ASRF Vasicek<br/>PD Stress · LGD Downturn<br/>Maturity Adj · MC Loss Dist · Asset Correl"]
+        market["Market Risk<br/>Parametric VaR · Historical VaR · MC VaR<br/>Stressed VaR · Expected Shortfall<br/>IRRBB EVE · FRTB Capital"]
+        ops["Operational Risk<br/>SMA Basel III<br/>Business Indicator · BI Component<br/>Internal Loss Mult · Stress Factors"]
+    end
+
+    risk --> cap["Capital Adequacy Engine<br/>CapitalAdequacyCalculator<br/>compute_initial_capital · run_stress_test (9-quarter)<br/>Quarterly loop: stress PD and LGD, credit losses,<br/>IRB RWA, market and op risk stress, PPNR, capital update<br/>Min ratio across all quarters<br/>run_all_scenarios · generate_summary_report · compute_capital_shortfall<br/>Ratios: CET1 (min 4.5%) · Tier 1 (6%) · Total (8%) · Leverage (3%)"]
+
+    cap --> report["Reporting Engine<br/>ReportGenerator<br/>Capital trajectory · Loss decomposition · Pass-fail summary<br/>Exports: JSON · Excel (multi-sheet) · Console<br/>Artifacts: stress_test_results.json, stress_test_report.xlsx<br/>(Summary, Pass_Fail, Loss_Decomposition, scenario trajectories)"]
 ```
 
 ### Data Flow
 
-```
-  Synthetic Data       Macro Scenarios        Config
-  (or Real Data)       (Fed-defined)         (YAML)
-       │                    │                   │
-       ▼                    ▼                   ▼
-  ┌─────────┐        ┌──────────┐        ┌─────────┐
-  │Loan Port│        │ Baseline │        │ Basel   │
-  │Market   │        │ Adverse  │        │ Params  │
-  │Positions│        │ Sev. Adv │        │ Ratios  │
-  └────┬────┘        └────┬─────┘        └────┬────┘
-       │                  │                   │
-       └──────────────────┼───────────────────┘
-                          │
-                    ┌─────▼─────┐
-                    │ Validation│
-                    └─────┬─────┘
-                          │
-              ┌───────────┼───────────┐
-              │           │           │
-         ┌────▼───┐  ┌────▼───┐  ┌───▼────┐
-         │Credit  │  │Market  │  │  Op    │
-         │Risk    │  │Risk    │  │ Risk   │
-         │Model   │  │Model   │  │ Model  │
-         └────┬───┘  └────┬───┘  └───┬────┘
-              │           │          │
-              └───────────┼──────────┘
-                          │
-                   ┌──────▼──────┐
-                   │  Capital    │
-                   │  Adequacy   │
-                   │  Calculator │
-                   └──────┬──────┘
-                          │
-                   ┌──────▼──────┐
-                   │  Reporting  │
-                   │  Engine     │
-                   └──────┬──────┘
-                          │
-              ┌───────────┼───────────┐
-              │           │           │
-         ┌────▼───┐  ┌────▼───┐  ┌───▼────┐
-         │ Excel  │  │  JSON  │  │Console │
-         │ Report │  │ Export │  │Summary │
-         └────────┘  └────────┘  └────────┘
+```mermaid
+flowchart TD
+    sd["Synthetic Data<br/>(or Real Data)"] --> loan["Loan Portfolio<br/>Market Positions"]
+    ms["Macro Scenarios<br/>(Fed-defined)"] --> base["Baseline<br/>Adverse<br/>Sev. Adv"]
+    cfg["Config YAML"] --> basel["Basel Params<br/>Ratios"]
+
+    loan --> val[Validation]
+    base --> val
+    basel --> val
+
+    val --> credit[Credit Risk Model]
+    val --> market[Market Risk Model]
+    val --> ops[Op Risk Model]
+
+    credit --> cap[Capital Adequacy Calculator]
+    market --> cap
+    ops --> cap
+
+    cap --> rep[Reporting Engine]
+
+    rep --> excel[Excel Report]
+    rep --> json[JSON Export]
+    rep --> cons[Console Summary]
 ```
 
 ---
